@@ -64,6 +64,34 @@ Shell 化严重，**新手很难在不动真车的前提下上手**。
 
 ## 快速开始
 
+### 3 步跑通（约 60 秒，无需真车）
+
+```bash
+# 1. 安装（已克隆可跳过）
+python -m venv .venv && .venv\Scripts\activate    # Linux/macOS: source .venv/bin/activate
+pip install -e .                                  # 只要 CLI；TUI/MCP 用 .[all]
+
+# 2. 三条命令，全部走虚拟 CAN 总线
+vehsec can fuzz --ids 0x1A4,0x19B --rounds 50
+vehsec seedkey solve --vendor training_rotate --seed 0102
+vehsec icsim demo --kmh 250
+
+# 3. 想一次看全貌：5 步脚本演示（CAN 侦察 → Seed-Key → ICSim → V2X → MCP）
+python examples/demo.py
+```
+
+第 2 步你应该看到：
+
+```text
+fuzzed 50 frames
+key 585e
+{'demo': 'tamper', 'speed': 250, 'doors': 'locked', 'turn': 'left'}
+```
+
+三行分别证明：CAN 帧已注入、Seed-Key 已求解、ICSim 仪表盘已被篡改。
+`vehsec: command not found` 说明虚拟环境未激活；需要 TUI/MCP 时改用
+`pip install -e ".[all]"`。上面的输出是在本项目 CI 环境中逐条实测得到的。
+
 **方式 A —— 一行命令，不用克隆、不用建虚拟环境**（最适合直接把 MCP 交给 Agent）：
 
 ```bash
@@ -286,7 +314,7 @@ python labs/seedkey-recover/solve.py --pairs 1  # 样本太少：拟合得上，
 
 ```bash
 pip install -e ".[all]" && pip install pytest
-pytest -q      # 220 passed：核心 / CLI / MCP 注册 / 5 个 lab / 演示脚本
+pytest -q      # 326 passed：核心 / CLI / MCP 注册 / 5 个 lab / 演示脚本
 ```
 
 CI 在 Python 3.11 / 3.12 / 3.13 上跑 ruff + pytest。

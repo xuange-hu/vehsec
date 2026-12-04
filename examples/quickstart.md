@@ -18,6 +18,17 @@ vehsec seedkey solve --vendor training_rotate --seed 0102
 vehsec icsim demo --kmh 250
 ```
 
+Expected output (verified in CI):
+
+```text
+fuzzed 50 frames
+key 585e
+{'demo': 'tamper', 'speed': 250, 'doors': 'locked', 'turn': 'left'}
+```
+
+Each line confirms one capability: CAN injection, Seed-Key solve, ICSim tamper.
+If `vehsec` is not found, activate the venv first.
+
 ## 3. TUI
 
 ```bash
@@ -32,10 +43,18 @@ Copy `examples/mcp-config.json` into your agent's MCP config
 
 > "Use vehsec to run a UDS security-access on the virtual ECU and show me the seed/key."
 
-If you installed via `uv`, use:
+Without a clone, use the same `uvx` form as the README (works before PyPI
+Trusted Publishing is enabled):
 
 ```json
-{ "mcpServers": { "vehsec": { "command": "uvx", "args": ["vehsec", "mcp"] } } }
+{
+  "mcpServers": {
+    "vehsec": {
+      "command": "uvx",
+      "args": ["--from", "vehsec[mcp] @ git+https://github.com/xuange-hu/vehsec", "vehsec-mcp"]
+    }
+  }
+}
 ```
 
 ## 5. V2X nonce-reuse lab
@@ -45,4 +64,4 @@ python labs/v2x-ecdsa-nonce/solve.py --gen 20 --reuse
 vehsec v2x analyze labs/v2x-ecdsa-nonce/signatures.json
 ```
 
-See `labs/` for the four runnable CTF exercises.
+See `labs/` for the five runnable CTF exercises.

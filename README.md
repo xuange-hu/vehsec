@@ -58,6 +58,35 @@ from the older tooling.
 
 ## Quick start
 
+### Three steps, ~60 seconds, no hardware
+
+```bash
+# 1. Install (skip if already cloned)
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e .                                    # CLI only; use .[all] for TUI/MCP
+
+# 2. Three commands, all on the virtual CAN bus
+vehsec can fuzz --ids 0x1A4,0x19B --rounds 50
+vehsec seedkey solve --vendor training_rotate --seed 0102
+vehsec icsim demo --kmh 250
+
+# 3. Want the whole picture? 5-step scripted demo (CAN recon -> Seed-Key -> ICSim -> V2X -> MCP)
+python examples/demo.py
+```
+
+Step 2 should print:
+
+```text
+fuzzed 50 frames
+key 585e
+{'demo': 'tamper', 'speed': 250, 'doors': 'locked', 'turn': 'left'}
+```
+
+The three lines prove, in order, that CAN frames were injected, the Seed-Key was
+solved, and the ICSim cluster was tampered with. If `vehsec` is not found, activate
+the venv first; use `pip install -e ".[all]"` if you need the TUI or MCP server.
+These outputs were verified command-by-command in this project's CI environment.
+
 **Option A — one line, no clone, no venv** (best for handing the MCP server to an agent):
 
 ```bash
@@ -326,7 +355,7 @@ answers TLS 1.0.
 
 ```bash
 pip install -e ".[all]" && pip install pytest
-pytest -q      # 261 passed: core, CLI, MCP registration, all 5 labs, demo script
+pytest -q      # 326 passed: core, CLI, MCP registration, all 5 labs, demo script
 ```
 
 CI runs ruff + pytest on Python 3.11 / 3.12 / 3.13.
