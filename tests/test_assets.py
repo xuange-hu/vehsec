@@ -11,6 +11,7 @@ ASSETS = [
     "examples/sample_candump.log",
     "examples/sample.dbc",
     "examples/demo.py",
+    "examples/make_demo_gif.py",
     "examples/mcp-config.json",
     "examples/quickstart.md",
 ]
@@ -68,6 +69,42 @@ def test_social_preview_renderer(tmp_path):
     from PIL import Image
 
     assert Image.open(out).size == (1280, 640)
+
+
+def test_short_demo_renderer_is_fifteen_seconds(tmp_path):
+    """The short cut is the asset handed to readers; its length must not drift."""
+    pytest.importorskip("PIL", reason="Pillow is required for the asset renderer")
+    out = tmp_path / "short.gif"
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "examples" / "make_demo_gif.py"),
+         "--short", "--gif-only", "--gif-out", str(out)],
+        capture_output=True, text=True, cwd=ROOT,
+    )
+    assert r.returncode == 0, r.stderr
+    assert out.exists() and out.stat().st_size > 1000
+
+    from PIL import Image
+
+    with Image.open(out) as gif:
+        total = 0
+        for frame in range(gif.n_frames):
+            gif.seek(frame)
+            total += gif.info.get("duration", 0)
+        assert gif.size == (920, 520)
+    assert 14_900 <= total <= 15_100, total
+
+
+def test_short_demo_uses_three_real_scenes():
+    sys.path.insert(0, str(ROOT / "examples"))
+    try:
+        import make_demo_gif as renderer
+    finally:
+        sys.path.pop(0)
+    assert len(renderer.SHORT_SCENES) == 3
+    assert renderer.SHORT_SCENES == renderer.SCENES[:3]
+    assert renderer.SHORT_DURATION_MS == 15_000
+    assert sum(renderer.fit_duration([100, 200, 300], 1500)) == 1500
+    assert renderer.fit_duration([1], 1) == [1]
 
 
 # --------------------------------------------------------------------------- #

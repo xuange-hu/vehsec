@@ -8,6 +8,7 @@ terminal GIF with Pillow. Deterministic and reproducible in CI.
     python examples/make_demo_gif.py              # writes docs/demo.gif + social-preview.png
     python examples/make_demo_gif.py --gif-only
     python examples/make_demo_gif.py --social-only
+    python examples/make_demo_gif.py --short      # ~15 s, 3 scenes, docs/demo-short.gif
 """
 from __future__ import annotations
 
@@ -51,6 +52,12 @@ SCENES = [
     ["j1939", "decode", "--id", "0x18F00400", "--data", "FFFFFFFF0010FFFF"],
     ["icsim", "demo", "--kmh", "250"],
 ]
+
+# A 15-second cut for README previews and short-form posts. It keeps the
+# narrative arc — find the signal, unlock diagnostics, read it — and drops
+# the two supporting decoders. Same real commands, same renderer.
+SHORT_SCENES = SCENES[:3]
+SHORT_DURATION_MS = 15_000
 
 
 def load_font(size: int) -> ImageFont.FreeTypeFont:
@@ -113,13 +120,42 @@ def render_frame(lines: list[tuple[str, tuple[int, int, int]]], font) -> Image.I
     return img
 
 
-def make_gif(out: Path) -> int:
+def fit_duration(durations: list[int], target_ms: int) -> list[int]:
+    """Scale a frame timeline to a fixed length without dropping frames.
+
+    GIF stores frame delays in hundredths of a second: a 66 ms frame is
+    written back as 60 ms. Sixty-nine frames therefore lost 330 ms without
+    any warning. Quantise the whole timeline to 10 ms *before* fitting so the
+    bytes on disk really add up to the advertised length.
+    """
+    total = sum(durations)
+    if total == 0:
+        return durations
+    quantum = 10 if target_ms >= 10 else 1
+    scale = target_ms / total
+    scaled = [max(quantum, round(d * scale / quantum) * quantum)
+              for d in durations]
+    order = sorted(range(len(scaled)), key=lambda i: (-scaled[i], i))
+    delta = target_ms - sum(scaled)
+    i = 0
+    while delta and i < 100_000:
+        idx = order[i % len(order)]
+        step = quantum if delta > 0 else -quantum
+        if scaled[idx] + step >= quantum:
+            scaled[idx] += step
+            delta -= step
+        i += 1
+    return scaled
+
+
+def make_gif(out: Path, scenes: list[list[str]] | None = None,
+             target_ms: int | None = None, *, optimize: bool = True) -> int:
     font = load_font(FONT_SIZE)
     frames: list[Image.Image] = []
     durations: list[int] = []
     screen: list[tuple[str, tuple[int, int, int]]] = []
 
-    for argv in SCENES:
+    for argv in scenes if scenes is not None else SCENES:
         cmd = "vehsec " + " ".join(argv)
         try:
             out_lines = run_scene(argv)
@@ -148,13 +184,18 @@ def make_gif(out: Path) -> int:
         frames.append(render_frame(screen, font))
         durations.append(1200)
 
+    if target_ms is not None:
+        durations = fit_duration(durations, target_ms)
+
     out.parent.mkdir(parents=True, exist_ok=True)
     first = frames[0].convert("P", palette=Image.ADAPTIVE, colors=64)
     rest = [f.convert("P", palette=Image.ADAPTIVE, colors=64) for f in frames[1:]]
     # disposal=2 (restore to background) keeps every frame self-contained, so the
     # animation composites correctly in browsers and in frame-by-frame extraction.
+    # optimize=False matters for the timed short cut: Pillow's frame merger can
+    # discard the duration of adjacent identical frames, silently shortening it.
     first.save(out, save_all=True, append_images=rest, duration=durations,
-               loop=0, optimize=True, disposal=2)
+               loop=0, optimize=optimize, disposal=2)
     return len(frames)
 
 
@@ -191,13 +232,23 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--gif-only", action="store_true")
     ap.add_argument("--social-only", action="store_true")
-    ap.add_argument("--gif-out", default=str(ROOT / "docs" / "demo.gif"))
+    ap.add_argument("--short", action="store_true",
+                    help="render a deterministic ~15 s, 3-scene GIF instead of the full demo")
+    ap.add_argument("--gif-out", default=None)
     ap.add_argument("--social-out", default=str(ROOT / "docs" / "social-preview.png"))
     args = ap.parse_args()
 
+    gif_out = Path(args.gif_out) if args.gif_out else ROOT / "docs" / (
+        "demo-short.gif" if args.short else "demo.gif")
+
     if not args.social_only:
-        n = make_gif(Path(args.gif_out))
-        print(f"[+] wrote {args.gif_out} ({n} frames)")
+        n = make_gif(
+            gif_out,
+            scenes=SHORT_SCENES if args.short else None,
+            target_ms=SHORT_DURATION_MS if args.short else None,
+            optimize=not args.short,
+        )
+        print(f"[+] wrote {gif_out} ({n} frames)")
     if not args.gif_only:
         make_social(Path(args.social_out))
         print(f"[+] wrote {args.social_out}")

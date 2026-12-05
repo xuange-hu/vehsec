@@ -109,7 +109,8 @@ vehsec — modern CAN/UDS/Seed-Key/V2X toolkit with an MCP server (no hardware n
 CAN, UDS, Seed-Key, V2X and ICSim in one modern toolkit. Use it from a CLI, a TUI,
 or let Claude Code / Cursor drive it over MCP. Five Docker labs (including UDS 0x27 Seed-Key recovery), no car required.
 ```
-**First comment**：放 30 秒 GIF（`python examples/demo.py` 录屏）+ 3 步跑通命令。
+**First comment**：放 15 秒 GIF（`python examples/make_demo_gif.py --short` 生成 `docs/demo-short.gif`，
+内容是三次真实命令：CAN ID 发现 → Seed-Key 求解 → UDS 读 DID；不需要录屏）+ 3 步跑通命令。
 
 ## 5. X / 推文串（6 条）
 
