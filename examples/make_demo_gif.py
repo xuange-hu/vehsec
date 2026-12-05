@@ -18,7 +18,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 FONT_PATHS = [
@@ -60,7 +59,9 @@ SHORT_SCENES = SCENES[:3]
 SHORT_DURATION_MS = 15_000
 
 
-def load_font(size: int) -> ImageFont.FreeTypeFont:
+def load_font(size: int):
+    from PIL import ImageFont  # optional: only asset generation needs Pillow
+
     for p in FONT_PATHS:
         if os.path.exists(p):
             return ImageFont.truetype(p, size)
@@ -102,7 +103,9 @@ def color_for(line: str) -> tuple[int, int, int]:
 MAX_LINES = (H - BAR_H - 2 * PAD) // LINE_H  # visible rows; older lines scroll off
 
 
-def render_frame(lines: list[tuple[str, tuple[int, int, int]]], font) -> Image.Image:
+def render_frame(lines: list[tuple[str, tuple[int, int, int]]], font):
+    from PIL import Image, ImageDraw
+
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, W, BAR_H], fill=BAR)
@@ -150,8 +153,10 @@ def fit_duration(durations: list[int], target_ms: int) -> list[int]:
 
 def make_gif(out: Path, scenes: list[list[str]] | None = None,
              target_ms: int | None = None, *, optimize: bool = True) -> int:
+    from PIL import Image
+
     font = load_font(FONT_SIZE)
-    frames: list[Image.Image] = []
+    frames: list = []
     durations: list[int] = []
     screen: list[tuple[str, tuple[int, int, int]]] = []
 
@@ -200,6 +205,8 @@ def make_gif(out: Path, scenes: list[list[str]] | None = None,
 
 
 def make_social(out: Path) -> None:
+    from PIL import Image, ImageDraw
+
     font_big = load_font(64)
     font_mid = load_font(28)
     font_small = load_font(22)
