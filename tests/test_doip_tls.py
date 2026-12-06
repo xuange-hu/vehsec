@@ -390,3 +390,33 @@ def test_cli_tls_simulate():
     result = CliRunner().invoke(cli, ["doip", "tls-simulate"])
     assert result.exit_code == 0, result.output
     assert "TLSv1" in result.output
+
+
+def test_key_usage_with_over_long_bit_string_does_not_crash():
+    """A BIT STRING with more set bits than _KEY_USAGE_BITS names used to
+    index past the tuple and abort the audit with IndexError."""
+    buf = bytes([0x03, 0x03, 0x00, 0xFF, 0xFF])  # 16 data bits, table has 9
+    bits = dtl._parse_key_usage(buf, 0, len(buf))
+    assert isinstance(bits, list)
+    assert len(bits) == 9
+
+
+def test_key_usage_with_a_huge_unused_count_stays_empty():
+    buf = bytes([0x03, 0x02, 0xFA, 0xFF])  # unused=250 >> available bits
+    assert dtl._parse_key_usage(buf, 0, len(buf)) == []
+
+
+def test_audit_endpoint_reports_a_missing_certificate_instead_of_crashing(monkeypatch):
+    """TLS up but no parseable leaf: certificate is None, and audit_endpoint
+    used to dereference it (cert.not_after) and raise NoneType."""
+    class _Probe:
+        tls_available = True
+        certificate = None
+        plaintext_doip = False
+        def to_dict(self):
+            return {"plaintext_doip": False}
+    monkeypatch.setattr(dtl, "probe_tls", lambda *a, **k: _Probe())
+    report = dtl.audit_endpoint("127.0.0.1", tls_port=1, plaintext_port=1)
+    codes = {f["code"] for f in report["findings"]}
+    assert "cert_unparseable" in codes
+    assert report["verdict"] == "UNKNOWN"

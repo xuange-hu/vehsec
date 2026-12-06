@@ -573,7 +573,12 @@ def _parse_key_usage(buf: bytes, start: int, end: int) -> List[str]:
         return []
     unused = buf[vs]
     bits: List[str] = []
-    for index in range((ve - vs - 1) * 8 - unused):
+    # `unused` comes straight off the wire and may be any byte. Clamp the bit
+    # count to what the buffer holds and to what _KEY_USAGE_BITS names, so a
+    # malformed or over-long BIT STRING cannot index past the table and abort
+    # the certificate audit with IndexError.
+    total_bits = max(0, (ve - vs - 1) * 8 - unused)
+    for index in range(min(total_bits, len(_KEY_USAGE_BITS))):
         byte = buf[vs + 1 + index // 8]
         if byte & (0x80 >> (index % 8)):
             bits.append(_KEY_USAGE_BITS[index])
@@ -1235,6 +1240,21 @@ def audit_endpoint(
                 "message": f"plaintext DoIP on {host}:{plaintext_port} accepted a routing activation",
                 "hint": "Every diagnostic request crosses the wire in the clear.",
             })
+        report["findings"] = findings
+        report["verdict"] = "REJECT" if probe.plaintext_doip else "UNKNOWN"
+        report["score"] = 30 if probe.plaintext_doip else 0
+        return report
+
+    if probe.certificate is None:
+        # TLS answered but the leaf did not parse (or was not presented). Passing
+        # None into audit_certificate dereferenced cert.not_after and killed the
+        # whole endpoint audit with NoneType; report it as a finding instead.
+        findings.append({
+            "severity": "high",
+            "code": "cert_unparseable",
+            "message": "TLS handshake succeeded but the gateway certificate could not be parsed",
+            "hint": "Capture the presented certificate (openssl s_client -showcerts) and inspect it offline.",
+        })
         report["findings"] = findings
         report["verdict"] = "REJECT" if probe.plaintext_doip else "UNKNOWN"
         report["score"] = 30 if probe.plaintext_doip else 0
