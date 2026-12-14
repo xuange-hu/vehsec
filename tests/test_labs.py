@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,12 @@ LABS = {
     "seedkey-recover": [],
 }
 
+# Lab solvers print box-drawing characters. Pin both sides of the pipe to
+# UTF-8 (child via PYTHONIOENCODING, parent via encoding=) so codec mismatch
+# between a UTF-8-mode pytest and a GBK-locale child can never kill the
+# reader thread (which turns stdout into None).
+_CHILD_ENV = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+
 
 def _run(name, *args):
     script = ROOT / "labs" / name / "solve.py"
@@ -20,6 +27,7 @@ def _run(name, *args):
     return subprocess.run(
         [sys.executable, str(script), *args],
         cwd=script.parent, capture_output=True, text=True,
+        encoding="utf-8", errors="replace", env=_CHILD_ENV,
     )
 
 
