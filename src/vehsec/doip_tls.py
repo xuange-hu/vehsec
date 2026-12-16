@@ -341,7 +341,8 @@ class Certificate:
 
     def matches_hostname(self, hostname: str) -> bool:
         """Wildcard-aware SAN/CN match, like a TLS client performs (RFC 6125)."""
-        return _matches_hostname(hostname, self.san_dns, self.common_name)
+        return _matches_hostname(hostname, self.san_dns, self.common_name,
+                                 san_ip=self.san_ip)
 
     def to_dict(self) -> Dict[str, object]:
         return {
@@ -786,8 +787,15 @@ def verify_signed_by(cert: Certificate, issuer: Certificate) -> Optional[bool]:
 # --------------------------------------------------------------------------- #
 # audit
 # --------------------------------------------------------------------------- #
-def _matches_hostname(hostname: str, san_dns: Sequence[str], common_name: str) -> bool:
+def _matches_hostname(hostname: str, san_dns: Sequence[str], common_name: str,
+                      san_ip: Sequence[str] = ()) -> bool:
     host = hostname.strip().rstrip(".").lower()
+    if _is_ip_literal(host):
+        # An IP-literal is only ever covered by a SAN iPAddress entry (RFC 6125
+        # section 6): DNS names and the CN say nothing about it, and DoIP
+        # gateways are addressed by IP more often than by name.
+        target = ipaddress.ip_address(host)
+        return any(ipaddress.ip_address(entry) == target for entry in san_ip)
     for name in san_dns:
         pattern = name.strip().rstrip(".").lower()
         if pattern == host:
@@ -863,10 +871,18 @@ def audit_certificate(
             "Vehicle certificates outlive the car; a short lifetime limits damage.")
 
     # --- key ------------------------------------------------------------- #
-    if 0 < cert.public_key_bits < min_rsa_bits:
+    # The floor is an RSA floor: a P-256 or Ed25519 key is 256 bits by design
+    # and stronger than RSA-2048, so measuring every algorithm against
+    # min_rsa_bits rejected every modern non-RSA certificate as a "weak key".
+    if cert.public_key_algorithm == "RSA" and 0 < cert.public_key_bits < min_rsa_bits:
         add("critical", "weak_key",
-            f"{cert.public_key_algorithm} key is only {cert.public_key_bits} bits",
-            f"Use at least {min_rsa_bits} bits (RSA-2048 / prime256v1).")
+            f"RSA key is only {cert.public_key_bits} bits",
+            f"Use at least {min_rsa_bits} bits (RSA-2048).")
+    elif cert.public_key_algorithm in ("EC", "Ed25519", "Ed448") and \
+            0 < cert.public_key_bits < 256:
+        add("high", "weak_curve",
+            f"{cert.public_key_algorithm} key offers only {cert.public_key_bits} bits",
+            "Use prime256v1 or a stronger curve.")
     elif cert.public_key_algorithm == "RSA" and cert.public_key_bits < 3072:
         add("info", "key_size_adequate",
             f"RSA {cert.public_key_bits} bits meets the floor but not the 3072-bit target",
@@ -935,9 +951,10 @@ def audit_certificate(
             f"the CN is the bare IP literal {cert.common_name!r}",
             "Put the address in a SAN iPAddress entry instead.")
     if hostname and not cert.matches_hostname(hostname):
+        identities = ", ".join(list(cert.san_dns) + list(cert.san_ip)) or "none"
         add("critical", "hostname_mismatch",
             f"certificate does not cover {hostname!r} "
-            f"(SAN: {', '.join(cert.san_dns) or 'none'}, CN: {cert.common_name or 'none'})",
+            f"(SAN: {identities}, CN: {cert.common_name or 'none'})",
             "Clients that verify names will refuse. Re-issue with the right SAN.")
     if cert.key_usage and "digitalSignature" not in cert.key_usage and "keyAgreement" not in cert.key_usage:
         add("medium", "key_usage_unsigned",
