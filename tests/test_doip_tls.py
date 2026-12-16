@@ -420,3 +420,137 @@ def test_audit_endpoint_reports_a_missing_certificate_instead_of_crashing(monkey
     codes = {f["code"] for f in report["findings"]}
     assert "cert_unparseable" in codes
     assert report["verdict"] == "UNKNOWN"
+
+
+# --------------------------------------------------------------------------- #
+# regression: review patches B2-001 / B2-002
+# --------------------------------------------------------------------------- #
+def _make_cert(**overrides):
+    """A minimal internally-consistent certificate for rule-level audits.
+
+    The audit only reads the decoded fields, so a hand-built Certificate is
+    enough to pin the key-strength and name-matching rules without minting
+    real key material.
+    """
+    fields = dict(
+        subject="/CN=gateway.local",
+        issuer="/CN=vehsec-bench-ca",
+        subject_dict={"CN": "gateway.local"},
+        issuer_dict={"CN": "vehsec-bench-ca"},
+        serial=0x0123456789ABCDEF,
+        not_before=dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc),
+        not_after=dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc),
+        signature_algorithm="ecdsa-with-SHA256",
+        signature_hash="sha256",
+        public_key_algorithm="EC",
+        public_key_bits=256,
+        public_key_curve="prime256v1",
+        is_ca=False,
+        key_usage=["digitalSignature"],
+        extended_key_usage=["serverAuth"],
+        san_dns=["gateway.local"],
+        san_ip=[],
+        san_email=[],
+        has_san=True,
+        self_signed=True,
+        signature_valid=True,
+    )
+    fields.update(overrides)
+    return dtl.Certificate(**fields)
+
+
+# --- B2-001: the RSA bit floor must not misjudge EC / Ed25519 --------------- #
+def test_ec_p256_certificate_is_strong_not_weak_key():
+    """A P-256 key is 256 bits by design and stronger than RSA-2048, so the
+    RSA floor must not grade it as a weak key (B2-001)."""
+    cert = _make_cert()
+    assert cert.public_key_algorithm == "EC"
+    assert cert.public_key_bits == 256
+    assert cert.public_key_curve == "prime256v1"
+
+    report = dtl.audit_certificate(cert, now=NOW)
+
+    assert report["verdict"] == "STRONG"
+    codes = _codes(report)
+    assert "weak_key" not in codes
+    assert "weak_curve" not in codes
+
+
+def test_ed25519_certificate_is_strong_not_weak_key():
+    """Ed25519 is a 256-bit-by-design signature scheme; the RSA bit floor
+    must not reject it either (B2-001)."""
+    cert = _make_cert(
+        public_key_algorithm="Ed25519",
+        public_key_curve="Ed25519",
+        signature_algorithm="Ed25519",
+    )
+    assert cert.public_key_bits == 256
+
+    report = dtl.audit_certificate(cert, now=NOW)
+
+    assert report["verdict"] == "STRONG"
+    codes = _codes(report)
+    assert "weak_key" not in codes
+    assert "weak_curve" not in codes
+
+
+def test_an_undersized_ec_key_is_weak_curve_not_weak_key():
+    """The new branch has to fire somewhere: a genuinely small EC key is a
+    high weak_curve finding, never a critical weak_key one (B2-001)."""
+    cert = _make_cert(public_key_bits=128)
+
+    report = dtl.audit_certificate(cert, now=NOW)
+
+    codes = _codes(report)
+    assert "weak_key" not in codes
+    assert "weak_curve" in codes
+    assert report["verdict"] in ("WEAK", "REJECT")
+
+
+# --- B2-002: IP-literal hostnames only match SAN iPAddress entries --------- #
+def test_ip_san_matches_the_host_ip(gateway):
+    """The gateway cert carries an iPAddress SAN; an IP-literal --host must
+    match it (B2-002)."""
+    assert gateway.san_ip == ["127.0.0.1"]
+    assert gateway.matches_hostname("127.0.0.1")
+    assert not gateway.matches_hostname("127.0.0.2")  # a different IP
+
+
+def test_ip_san_does_not_match_an_unrelated_domain():
+    """A certificate whose only identity is an IP-SAN says nothing about a
+    domain name: --host gateway.local must not match (B2-002)."""
+    cert = _make_cert(
+        subject="/CN=other.example",
+        subject_dict={"CN": "other.example"},
+        san_dns=[],
+        san_ip=["192.168.1.10"],
+    )
+
+    assert cert.matches_hostname("192.168.1.10")
+    assert not cert.matches_hostname("gateway.local")
+    assert not cert.matches_hostname("192.168.1.11")
+
+
+def test_an_ip_literal_is_not_covered_by_a_dns_name_or_the_cn():
+    """RFC 6125 section 6: only an iPAddress SAN covers an IP-literal. A
+    DNS-shaped SAN or CN must not sneak past the check (B2-002)."""
+    cert = _make_cert(
+        subject="/CN=192.168.1.10",
+        subject_dict={"CN": "192.168.1.10"},
+        san_dns=["192.168.1.10"],
+        san_ip=[],
+    )
+
+    assert not cert.matches_hostname("192.168.1.10")
+
+
+def test_ip_san_match_is_exercised_through_the_audit(gateway, ca):
+    """The audit path (what --host drives) agrees with matches_hostname on an
+    IP-literal host: covered, so no critical hostname_mismatch (B2-002)."""
+    report = dtl.audit_certificate(gateway, issuer=ca, now=NOW,
+                                   hostname="127.0.0.1")
+    assert "hostname_mismatch" not in _codes(report)
+
+    report = dtl.audit_certificate(gateway, issuer=ca, now=NOW,
+                                   hostname="gateway.example")
+    assert "hostname_mismatch" in _codes(report)
