@@ -15,6 +15,8 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
+from . import __version__
+
 console = Console()
 
 
@@ -51,11 +53,12 @@ def _ids(s: str) -> list[int]:
     return [int(x, 16) if x.lower().startswith("0x") else int(x) for x in s.split(",")]
 
 
+
 # --------------------------------------------------------------------------- #
 # top-level group
 # --------------------------------------------------------------------------- #
 @click.group(help="vehsec — vehicle security toolkit (CAN/UDS/Seed-Key/V2X/ICSim)")
-@click.version_option(package_name="vehsec")
+@click.version_option(version=__version__, prog_name="vehsec")
 def cli():
     pass
 

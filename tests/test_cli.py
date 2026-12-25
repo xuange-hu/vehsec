@@ -106,3 +106,9 @@ def test_missing_dbc_file_exits_two_without_traceback(tmp_path):
     )
     assert r.returncode == 2, r.stderr
     assert "Traceback" not in r.stderr
+
+
+def test_version_works_without_installed_distribution():
+    r = CliRunner().invoke(cli, ["--version"])
+    assert r.exit_code == 0, r.output
+    assert "0.3.0" in r.output
