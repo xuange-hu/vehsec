@@ -826,7 +826,11 @@ def mcp(check):
 
 def main():
     force_utf8_stdio()
-    cli()
+    try:
+        cli()
+    except (OSError, ValueError) as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(2) from None
 
 
 if __name__ == "__main__":

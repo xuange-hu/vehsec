@@ -95,3 +95,14 @@ def test_seedkey_predict_requires_exactly_one_source():
     r = runner.invoke(cli, ["seedkey", "predict", "--seed", "00112233"])
     assert r.exit_code != 0
     assert "exactly one of --pairs or --file" in r.output
+
+
+def test_missing_dbc_file_exits_two_without_traceback(tmp_path):
+    import os
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+    r = subprocess.run(
+        [sys.executable, "-m", "vehsec", "dbc", "info", "--file", str(tmp_path / "missing.dbc")],
+        capture_output=True, text=True, env=env,
+    )
+    assert r.returncode == 2, r.stderr
+    assert "Traceback" not in r.stderr

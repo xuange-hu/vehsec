@@ -117,6 +117,9 @@ vehsec mcp --check        # list the 31 tools an agent would get, then exit
 python examples/demo.py   # 5-step scripted demo, no hardware
 ```
 
+Missing or unreadable `--file` inputs exit `2` with a one-line `Error:` message
+instead of a Python traceback.
+
 ## Let an AI agent drive it
 
 Drop this into your agent's MCP config (`~/.workbuddy/mcp.json`, Cursor
